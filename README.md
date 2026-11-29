@@ -24,3 +24,26 @@ Streamlined Windows 11 workstation workflow (i5-14600K / RTX 4090) for ripping m
 - **Lossless Extraction (MakeMKV):** Configured default output to `C:\Users\Public\Videos\DVD_Rips\Raw`, minimum title length `1800` seconds (30 mins) to filter menus/promos while capturing ~45-min episodes and ~90-min TV movies, and preferred language `eng`.
 - **Automated Batch Rename & Encode (`dvd-ripping/Rip-To-Plex.ps1`):** Prompts for Season and starting Episode number, previews Plex-compliant naming (`Show Name - SXXEXX.mkv`), and encodes via **HandBrakeCLI** (`HQ 480p30 Surround`, `x264` `Slow`, `RF 19`, `AC3 Passthru`, `Decomb` deinterlacing) straight to `G:\TV`, cleaning up raw `.mkv` files upon completion.
 - **Plex Permissions on QNAP Storage:** Verified `plex:plex` ownership (`sudo chown -R plex:plex /mnt/qnap`) so SMB transfers index immediately in Plex.
+## 6. Server Health & Zero-Port Hardening
+
+Configured host-level firewall rules and an automated audit script (`healthcheck.sh`) to verify service uptime, storage integrity, hardware transcoding, and zero-exposure security.
+
+### UFW Firewall Configuration
+Locked down incoming connections to strictly allow Tailscale VPN traffic (`tailscale0`) and trusted LAN services (`192.168.50.0/24`):
+```bash
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow in on tailscale0
+sudo ufw allow from 192.168.50.0/24 to any port 22 proto tcp
+sudo ufw allow from 192.168.50.0/24 to any port 32400 proto tcp
+sudo ufw allow from 192.168.50.0/24 to any app Samba
+sudo ufw enable
+```
+
+### Automated Health & Security Audit (`healthcheck.sh`)
+Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) to verify:
+- **Core Services:** `plexmediaserver`, `smbd`, and `snap.tailscale.tailscaled` are active.
+- **Networking:** Dock Ethernet (`enx*`, metric `100`) holds the primary route and stale `bond0` remains absent.
+- **Storage & Permissions:** `/mnt/qnap` is mounted with `plex:plex` ownership (enforced automatically on SMB writes via `force user = plex`).
+- **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
+- **Security & Updates:** UFW status, Tailscale connection state, and pending `apt` security updates.
