@@ -13,27 +13,35 @@ Complete architecture runbook, troubleshooting log, and configuration templates 
 
 ## 3. Storage: QNAP TR-004 USB DAS + Samba (SMB)
 * Mounted the 11TB QNAP TR-004 at `/mnt/qnap` and configured a `[QNAP]` SMB share (`smb.conf.example`) mapped to `Z:\` (`\\192.168.50.194\QNAP`) on Windows 11.
+* Enforced `force user = plex` and `force group = plex` in `/etc/samba/smb.conf` so all files written over SMB inherit `plex:plex` ownership automatically.
 
-## 4. Zero-Port Remote Access: Tailscale Exit Node & Subnet Router
-* Installed Tailscale via Snap (`sudo snap install tailscale`), enabled IPv4/IPv6 forwarding, and advertised `surfaceplex` as an Exit Node and Subnet Router (`sudo tailscale up --advertise-exit-node --advertise-routes=192.168.50.0/24`).
+## 4. Zero-Port Remote Access: Tailscale Exit Node, Subnet Router & SSH
+* Installed Tailscale via Snap (`sudo snap install tailscale`), enabled IPv4/IPv6 forwarding, disabled key expiry on `surfaceplex`, and enabled identity-verified Tailscale SSH alongside Exit Node and Subnet Router flags:
+  ```bash
+  sudo tailscale up --ssh --advertise-exit-node --advertise-routes=192.168.50.0/24
+  ```
+* **Least-Privilege ACLs (`tailscale-acl.example.json`):** Tagged `surfaceplex` as `tag:media-server` and restricted tailnet access strictly to `autogroup:member` for Tailscale SSH (`22`), Samba (`445`), Plex (`32400`), HDHomeRun (`80`, `5004`), and Exit Node internet (`autogroup:internet:*`).
 
 ## 5. Physical Media Ingestion: Automated DVD-to-Plex Pipeline (MakeMKV + HandBrakeCLI + PowerShell)
 
 Streamlined Windows 11 workstation workflow (i5-14600K / RTX 4090) for ripping multi-disc DVD box sets and compressing directly onto the Ubuntu Plex SMB share (`G:\TV`).
 
-- **Lossless Extraction (MakeMKV):** Configured default output to `C:\Users\Public\Videos\DVD_Rips\Raw`, minimum title length `1800` seconds (30 mins) to filter menus/promos while capturing ~45-min episodes and ~90-min TV movies, and preferred language `eng`.
-- **Automated Batch Rename & Encode (`dvd-ripping/Rip-To-Plex.ps1`):** Prompts for Season and starting Episode number, previews Plex-compliant naming (`Show Name - SXXEXX.mkv`), and encodes via **HandBrakeCLI** (`HQ 480p30 Surround`, `x264` `Slow`, `RF 19`, `AC3 Passthru`, `Decomb` deinterlacing) straight to `G:\TV`, cleaning up raw `.mkv` files upon completion.
-- **Plex Permissions on QNAP Storage:** Verified `plex:plex` ownership (`sudo chown -R plex:plex /mnt/qnap`) so SMB transfers index immediately in Plex.
+* **Lossless Extraction (MakeMKV):** Configured default output to `C:\Users\Public\Videos\DVD_Rips\Raw`, minimum title length `1800` seconds (30 mins) to filter menus/promos while capturing ~45-min episodes and ~90-min TV movies, and preferred language `eng`.
+* **Automated Batch Rename & Encode (`dvd-ripping/Rip-To-Plex.ps1`):** Prompts for Season and starting Episode number, previews Plex-compliant naming (`Show Name - SXXEXX.mkv`), and encodes via **HandBrakeCLI** (`HQ 480p30 Surround`, `x264` `Slow`, `RF 19`, `AC3 Passthru`, `Decomb` deinterlacing) straight to `G:\TV`, cleaning up raw `.mkv` files upon completion.
+* **Automated Plex Permissions:** Because `smb.conf` enforces `force user = plex`, encoded `.mkv` files dropped onto `G:\TV` index into Plex immediately without manual `chown` commands.
+
 ## 6. Server Health & Zero-Port Hardening
 
 Configured host-level firewall rules and an automated audit script (`healthcheck.sh`) to verify service uptime, storage integrity, hardware transcoding, and zero-exposure security.
 
 ### UFW Firewall Configuration
-Locked down incoming connections to strictly allow Tailscale VPN traffic (`tailscale0`) and trusted LAN services (`192.168.50.0/24`):
+Locked down incoming connections to strictly allow Tailscale VPN traffic (`tailscale0`), subnet routing between `tailscale0` and dock Ethernet (`enxc89665f34d1a`), and trusted LAN services (`192.168.50.0/24`):
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow in on tailscale0
+sudo ufw route allow in on tailscale0 out on enxc89665f34d1a
+sudo ufw route allow in on enxc89665f34d1a out on tailscale0
 sudo ufw allow from 192.168.50.0/24 to any port 22 proto tcp
 sudo ufw allow from 192.168.50.0/24 to any port 32400 proto tcp
 sudo ufw allow from 192.168.50.0/24 to any app Samba
@@ -42,8 +50,8 @@ sudo ufw enable
 
 ### Automated Health & Security Audit (`healthcheck.sh`)
 Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) to verify:
-- **Core Services:** `plexmediaserver`, `smbd`, and `snap.tailscale.tailscaled` are active.
-- **Networking:** Dock Ethernet (`enx*`, metric `100`) holds the primary route and stale `bond0` remains absent.
-- **Storage & Permissions:** `/mnt/qnap` is mounted with `plex:plex` ownership (enforced automatically on SMB writes via `force user = plex`).
-- **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
-- **Security & Updates:** UFW status, Tailscale connection state, and pending `apt` security updates.
+* **Core Services:** `plexmediaserver`, `smbd`, and `snap.tailscale.tailscaled` are active.
+* **Networking:** Dock Ethernet (`enx*`, metric `100`) holds the primary route and stale `bond0` remains absent.
+* **Storage & Permissions:** `/mnt/qnap` is mounted with `plex:plex` ownership (enforced automatically on SMB writes via `force user = plex`).
+* **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
+* **Security & Updates:** UFW status, Tailscale connection state, and pending `apt` security updates.
