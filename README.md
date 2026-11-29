@@ -16,3 +16,11 @@ Complete architecture runbook, troubleshooting log, and configuration templates 
 
 ## 4. Zero-Port Remote Access: Tailscale Exit Node & Subnet Router
 * Installed Tailscale via Snap (`sudo snap install tailscale`), enabled IPv4/IPv6 forwarding, and advertised `surfaceplex` as an Exit Node and Subnet Router (`sudo tailscale up --advertise-exit-node --advertise-routes=192.168.50.0/24`).
+
+## 5. Physical Media Ingestion: Automated DVD-to-Plex Pipeline (MakeMKV + HandBrakeCLI + PowerShell)
+
+Streamlined Windows 11 workstation workflow (i5-14600K / RTX 4090) for ripping multi-disc DVD box sets and compressing directly onto the Ubuntu Plex SMB share (`G:\TV`).
+
+- **Lossless Extraction (MakeMKV):** Configured default output to `C:\Users\Public\Videos\DVD_Rips\Raw`, minimum title length `1800` seconds (30 mins) to filter menus/promos while capturing ~45-min episodes and ~90-min TV movies, and preferred language `eng`.
+- **Automated Batch Rename & Encode (`dvd-ripping/Rip-To-Plex.ps1`):** Prompts for Season and starting Episode number, previews Plex-compliant naming (`Show Name - SXXEXX.mkv`), and encodes via **HandBrakeCLI** (`HQ 480p30 Surround`, `x264` `Slow`, `RF 19`, `AC3 Passthru`, `Decomb` deinterlacing) straight to `G:\TV`, cleaning up raw `.mkv` files upon completion.
+- **Plex Permissions on QNAP Storage:** Verified `plex:plex` ownership (`sudo chown -R plex:plex /mnt/qnap`) so SMB transfers index immediately in Plex.
