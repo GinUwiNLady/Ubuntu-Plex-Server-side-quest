@@ -1,0 +1,8 @@
+# Append this block to /etc/samba/smb.conf
+[QNAP]
+   path = /mnt/qnap
+   browseable = yes
+   read only = no
+   valid users = YOUR_UBUNTU_USERNAME
+   create mask = 0775
+   directory mask = 0775
