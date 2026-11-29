@@ -3,6 +3,9 @@
    path = /mnt/qnap
    browseable = yes
    read only = no
-   valid users = YOUR_UBUNTU_USERNAME
+   guest ok = no
+   valid users = ginuwinplex
    create mask = 0775
    directory mask = 0775
+   force user = plex
+   force group = plex
