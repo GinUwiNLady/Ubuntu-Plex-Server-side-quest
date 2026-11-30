@@ -1,0 +1,65 @@
+{
+	"tagOwners": {
+		"tag:media-server": ["autogroup:admin"],
+	},
+
+	// Explicitly define invited family/members so they can be scoped separately from admins
+	"groups": {
+		"group:family": [
+			"family-member@example.com",
+		],
+	},
+
+	// Pin exit node and single-host HDHomeRun subnet routing strictly to tagged media servers
+	"autoApprovers": {
+		"exitNode": ["tag:media-server"],
+		"routes": {
+			"192.168.50.67/32": ["tag:media-server"],
+		},
+	},
+
+	"acls": [
+		// 1. Admins: Full management (SSH, SMB, Plex) + HDHomeRun tuner
+		{
+			"action": "accept",
+			"src":    ["autogroup:admin"],
+			"dst": [
+				"tag:media-server:22,445,32400",
+				"192.168.50.67:80,5004",
+			],
+		},
+
+		// 2. Family/Members Group: Plex (32400), Read-Only SMB (445), & Exit Node ONLY
+		{
+			"action": "accept",
+			"src":    ["group:family"],
+			"dst": [
+				"tag:media-server:445,32400",
+				"autogroup:internet:*",
+			],
+		},
+	],
+
+	// Enforce identity-verified Tailscale SSH for admins only
+	"ssh": [
+		{
+			"action": "accept",
+			"src":    ["autogroup:admin", "admin@example.com"],
+			"dst":    ["tag:media-server"],
+			"users":  ["autogroup:nonroot", "YOUR_UBUNTU_USERNAME"],
+		},
+	],
+
+	// Automated policy tests to prevent accidental privilege leaks on future edits
+	"tests": [
+		{
+			"src":    "admin@example.com",
+			"accept": ["tag:media-server:22", "tag:media-server:445", "tag:media-server:32400", "192.168.50.67:80"],
+		},
+		{
+			"src":    "family-member@example.com",
+			"accept": ["tag:media-server:445", "tag:media-server:32400"],
+			"deny":   ["tag:media-server:22", "192.168.50.67:80"],
+		},
+	],
+}
