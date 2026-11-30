@@ -1,11 +1,20 @@
-# Append this block to /etc/samba/smb.conf
+# Admin Share (Full Read/Write for DVD ripping & media management)
 [QNAP]
    path = /mnt/qnap
    browseable = yes
    read only = no
-   guest ok = no
-   valid users = ginuwinplex
-   create mask = 0775
-   directory mask = 0775
+   valid users = YOUR_UBUNTU_USERNAME
    force user = plex
    force group = plex
+   create mask = 0664
+   directory mask = 0775
+
+# Family Share (Strictly Read-Only for invited Tailscale members)
+[QNAP-Media]
+   path = /mnt/qnap
+   browseable = yes
+   read only = yes
+   valid users = familymedia, YOUR_UBUNTU_USERNAME
+   force user = plex
+   force group = plex
+
