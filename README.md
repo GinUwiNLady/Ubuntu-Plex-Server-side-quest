@@ -2,25 +2,30 @@
 
 Complete architecture runbook, troubleshooting log, and configuration templates for building a low-power home media, live TV DVR, network storage, and zero-port WireGuard VPN gateway on an **Ubuntu-based Microsoft Surface**.
 
-## 1. Networking: Remove `bond0` & Prioritize Dock Ethernet
+## 1. Networking: Remove `bond0`, Prioritize Dock Ethernet & UDP GRO Offload
 * Identified the active dock Ethernet interface (`enx*`) via `ip -br a`.
 * Configured `/etc/netplan/50-cloud-init.yaml` with `dhcp4: true` and `route-metric: 100` on Ethernet vs. `route-metric: 600` on Wi-Fi.
 * Removed stale `bond0` (`sudo ip link delete bond0`) and disabled cloud-init network resets (`/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`).
+* **UDP GRO Forwarding Optimization:** Enabled `rx-udp-gro-forwarding on` and `rx-gro-list off` on the dock Ethernet interface (`enx*`) via `/etc/networkd-dispatcher/routable.d/50-tailscale` to maximize WireGuard exit-node and subnet-router throughput across reboots.
 
 ## 2. Live TV & DVR: HDHomeRun Flex 4K + Plex
 * Located the tuner (`192.168.50.67`) via `nmap -p 80,5004 --open 192.168.50.0/24` and set a static DHCP reservation on the ASUS RT-BE92U.
 * Added the tuner manually in Plex DVR and enabled Intel Quick Sync hardware transcoding (`sudo usermod -aG video,render plex`).
 
-## 3. Storage: QNAP TR-004 USB DAS + Samba (SMB)
-* Mounted the 11TB QNAP TR-004 at `/mnt/qnap` and configured a `[QNAP]` SMB share (`smb.conf.example`) mapped to `Z:\` (`\\192.168.50.194\QNAP`) on Windows 11.
-* Enforced `force user = plex` and `force group = plex` in `/etc/samba/smb.conf` so all files written over SMB inherit `plex:plex` ownership automatically.
+## 3. Storage: QNAP TR-004 USB DAS + Split-Permission Samba (SMB)
+* Mounted the 11TB QNAP TR-004 at `/mnt/qnap` and configured split Samba shares (`smb.conf.example`):
+  * **`[QNAP]` (Admin Read/Write):** Mapped to `Z:\` (`\\192.168.50.194\QNAP`) on Windows 11 for DVD ripping and library management. Enforces `force user = plex` and `force group = plex` so all written files inherit `plex:plex` ownership automatically.
+  * **`[QNAP-Media]` (Family Read-Only):** Restricted to `read only = yes` for a dedicated `familymedia` account so invited Tailscale members can browse and download media safely without risking accidental deletions.
 
 ## 4. Zero-Port Remote Access: Tailscale Exit Node, Subnet Router & SSH
-* Installed Tailscale via Snap (`sudo snap install tailscale`), enabled IPv4/IPv6 forwarding, disabled key expiry on `surfaceplex`, and enabled identity-verified Tailscale SSH alongside Exit Node and Subnet Router flags:
+* Installed Tailscale via Snap (`sudo snap install tailscale`), enabled IPv4/IPv6 forwarding, disabled key expiry on `surfaceplex`, and advertised Exit Node access alongside a single-host `/32` subnet route restricted strictly to the HDHomeRun tuner:
   ```bash
-  sudo tailscale up --ssh --advertise-exit-node --advertise-routes=192.168.50.0/24
+  sudo tailscale up --ssh --advertise-exit-node --advertise-routes=192.168.50.67/32
   ```
-* **Least-Privilege ACLs (`tailscale-acl.example.json`):** Tagged `surfaceplex` as `tag:media-server` and restricted tailnet access strictly to `autogroup:member` for Tailscale SSH (`22`), Samba (`445`), Plex (`32400`), HDHomeRun (`80`, `5004`), and Exit Node internet (`autogroup:internet:*`).
+* **Zero-Trust ACLs & Automated Tests (`tailscale-acl.example.json`):**
+  * Tagged `surfaceplex` as `tag:media-server` and pinned `autoApprovers` exclusively to that tag.
+  * Separated **`autogroup:admin`** (SSH `22`, Admin SMB `445`, Plex `32400`, HDHomeRun `80`/`5004`) from **`group:family`** (Plex `32400`, Read-Only SMB `445`, and Exit Node internet `autogroup:internet:*`).
+  * Added built-in ACL `"tests"` assertions to prevent accidental privilege leaks during future policy edits.
 
 ## 5. Physical Media Ingestion: Automated DVD-to-Plex Pipeline (MakeMKV + HandBrakeCLI + PowerShell)
 
@@ -55,6 +60,11 @@ Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) 
 * **Storage & Permissions:** `/mnt/qnap` is mounted with `plex:plex` ownership (enforced automatically on SMB writes via `force user = plex`).
 * **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
 * **Security & Updates:** UFW status, Tailscale connection state, and pending `apt` security updates.
+
+### Automated Weekly Push Alerts (`alert-healthcheck.sh.example`)
+Scheduled via root `cron` (`0 9 * * 0`) to run `healthcheck.sh` every Sunday at 9:00 AM and push an alert via **ntfy.sh** only if a `[FAIL]` or `[WARN]` condition is detected:
+
+```bash
 #!/usr/bin/env bash
 # Weekly Automated Push Alert Wrapper for healthcheck.sh via ntfy.sh
 # Usage:
@@ -64,16 +74,14 @@ Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) 
 #      0 9 * * 0 /home/YOUR_USERNAME/alert-healthcheck.sh
 
 TOPIC="YOUR_SECRET_NTFY_TOPIC"
-OUTPUT=$(/home/YOUR_USERNAME/healthcheck.sh | sed -r "s/\x1B\[[0-9;]*[mK]//g")
+OUTPUT=\$(/home/YOUR_USERNAME/healthcheck.sh | sed -r "s/\x1B\[[0-9;]*[mK]//g")
 
-if echo "$OUTPUT" | grep -qE "\[FAIL\]|\[WARN\]"; then
+if echo "\$OUTPUT" | grep -qE "\[FAIL\]|\[WARN\]"; then
     curl -s \
       -H "Title: ServerPlex Health Alert" \
       -H "Priority: high" \
       -H "Tags: warning,server" \
-      -d "$OUTPUT" \
-      "https://ntfy.sh" > /dev/null
+      -d "\$OUTPUT" \
+      "https://ntfy.sh\$TOPIC" > /dev/null
 fi
-### Automated Weekly Push Alerts (`alert-healthcheck.sh.example`)
-Scheduled via root `cron` (`0 9 * * 0`) to run `healthcheck.sh` every Sunday at 9:00 AM and push an alert via **ntfy.sh** only if a `[FAIL]` or `[WARN]` condition is detected.
-
+```
