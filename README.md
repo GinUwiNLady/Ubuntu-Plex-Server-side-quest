@@ -55,3 +55,25 @@ Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) 
 * **Storage & Permissions:** `/mnt/qnap` is mounted with `plex:plex` ownership (enforced automatically on SMB writes via `force user = plex`).
 * **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
 * **Security & Updates:** UFW status, Tailscale connection state, and pending `apt` security updates.
+#!/usr/bin/env bash
+# Weekly Automated Push Alert Wrapper for healthcheck.sh via ntfy.sh
+# Usage:
+#   1. Copy to alert-healthcheck.sh and replace YOUR_SECRET_NTFY_TOPIC & YOUR_USERNAME
+#   2. chmod +x alert-healthcheck.sh
+#   3. Schedule via root cron (sudo crontab -e):
+#      0 9 * * 0 /home/YOUR_USERNAME/alert-healthcheck.sh
+
+TOPIC="YOUR_SECRET_NTFY_TOPIC"
+OUTPUT=$(/home/YOUR_USERNAME/healthcheck.sh | sed -r "s/\x1B\[[0-9;]*[mK]//g")
+
+if echo "$OUTPUT" | grep -qE "\[FAIL\]|\[WARN\]"; then
+    curl -s \
+      -H "Title: ServerPlex Health Alert" \
+      -H "Priority: high" \
+      -H "Tags: warning,server" \
+      -d "$OUTPUT" \
+      "https://ntfy.sh" > /dev/null
+fi
+### Automated Weekly Push Alerts (`alert-healthcheck.sh.example`)
+Scheduled via root `cron` (`0 9 * * 0`) to run `healthcheck.sh` every Sunday at 9:00 AM and push an alert via **ntfy.sh** only if a `[FAIL]` or `[WARN]` condition is detected.
+
