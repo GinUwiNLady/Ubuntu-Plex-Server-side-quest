@@ -1,20 +1,41 @@
-# Admin Share (Full Read/Write for DVD ripping & media management)
+# Admin Share (Full Read/Write for DVD ripping & library management)
 [QNAP]
    path = /mnt/qnap
    browseable = yes
    read only = no
-   valid users = YOUR_UBUNTU_USERNAME
+   valid users = YOUR_ADMIN_USERNAME
    force user = plex
    force group = plex
    create mask = 0664
    directory mask = 0775
 
-# Family Share (Strictly Read-Only for invited Tailscale members)
+# Family Media Share (Strictly Read-Only for invited family members + Admin)
 [QNAP-Media]
    path = /mnt/qnap
    browseable = yes
    read only = yes
-   valid users = familymedia, YOUR_UBUNTU_USERNAME
+   valid users = familyuser1, familyuser2, YOUR_ADMIN_USERNAME
    force user = plex
    force group = plex
 
+# Family Member 1 Private Folder (500 GB Loopback Quota — Read/Write ONLY for User 1 & Admin)
+[FamilyUser1]
+   path = /mnt/qnap/Family/FamilyUser1
+   browseable = yes
+   read only = no
+   valid users = familyuser1, YOUR_ADMIN_USERNAME
+   force user = plex
+   force group = plex
+   create mask = 0664
+   directory mask = 0775
+
+# Family Member 2 Private Folder (500 GB Loopback Quota — Read/Write ONLY for User 2 & Admin)
+[FamilyUser2]
+   path = /mnt/qnap/Family/FamilyUser2
+   browseable = yes
+   read only = no
+   valid users = familyuser2, YOUR_ADMIN_USERNAME
+   force user = plex
+   force group = plex
+   create mask = 0664
+   directory mask = 0775
