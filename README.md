@@ -1,6 +1,48 @@
 # Hybrid Edge Media & Storage Server Lab (Ubuntu Surface + Plex + HDHomeRun + QNAP DAS + Tailscale)
 
 Complete architecture runbook, troubleshooting log, and configuration templates for building a low-power home media, live TV DVR, network storage, and dual-VPN (Tailscale + WireGuard) gateway on an **Ubuntu-based Microsoft Surface**.
+## Architecture Overview
+
+```mermaid
+flowchart TB
+    subgraph HomeLAN["Home LAN (192.168.50.0/24)"]
+        Router["ASUS RT-BE92U<br/>(Primary Router & WireGuard Server)"]
+        Tuner["HDHomeRun Flex 4K<br/>(192.168.50.67)"]
+        Workstation["Windows 11 Workstation<br/>(MakeMKV + HandBrakeCLI DVD Pipeline)"]
+
+        subgraph Server["Ubuntu Surface Server (surfaceplex — 192.168.50.194)"]
+            Plex["Plex Media Server<br/>(Intel Quick Sync /dev/dri)"]
+            Samba["Samba SMB Server<br/>(Read/Write Admin • Read-Only Media • 500GB Loopback Quotas)"]
+            Tailscale["Tailscale Gateway (tailscaled)<br/>(Exit Node • /32 Tuner Route • UDP GRO Offload)"]
+            UFW["UFW Firewall + Healthcheck<br/>(Weekly ntfy.sh Alerts)"]
+        end
+
+        DAS[("QNAP TR-004 11TB USB DAS<br/>(/mnt/qnap)")]
+
+        Workstation -- "Encoded MKVs (G:\TV)" --> Samba
+        Server --- DAS
+        Router --- Tuner
+        Router --- Server
+    end
+
+    subgraph RemoteTailnet["Zero-Trust Tailscale Mesh (100.x.y.z)"]
+        AdminDevices["Admin Phone & Laptop<br/>(autogroup:admin — Full SSH, SMB, Plex, Tuner)"]
+        FamilyDevices["Family Laptops & Phones<br/>(group:family — Plex, Read-Only Media, 500GB Quota, Exit Node)"]
+    end
+
+    subgraph RemoteSite["Remote Apartment (192.168.60.0/24)"]
+        RemoteRouter["ASUS RT-AX3000<br/>(VPN Fusion Policy Routing)"]
+        DaughterDevices["Daughter's Devices<br/>(Routed via WireGuard)"]
+        RoommateDevices["Roommates' Devices<br/>(Direct Local ISP — Isolated)"]
+
+        DaughterDevices --- RemoteRouter
+        RoommateDevices -. "Bypasses VPN" .-> RemoteRouter
+    end
+
+    AdminDevices <-- "Encrypted Mesh" --> Tailscale
+    FamilyDevices <-- "Encrypted Mesh" --> Tailscale
+    RemoteRouter <-- "Site-to-Site WireGuard (10.6.0.0/24)" --> Router
+```
 
 ## 1. Networking: Remove `bond0`, Prioritize Dock Ethernet & UDP GRO Offload
 * Identified the active dock Ethernet interface (`enx*`) via `ip -br a`.
