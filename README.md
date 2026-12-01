@@ -6,34 +6,35 @@ Complete architecture runbook, troubleshooting log, and configuration templates 
 ```mermaid
 flowchart TB
     subgraph HomeLAN["Home LAN (192.168.50.0/24)"]
-        Router["ASUS RT-BE92U<br/>(Primary Router & WireGuard Server)"]
-        Tuner["HDHomeRun Flex 4K<br/>(192.168.50.67)"]
-        Workstation["Windows 11 Workstation<br/>(MakeMKV + HandBrakeCLI DVD Pipeline)"]
+        Router["ASUS RT-BE92U<br>(Primary Router & WireGuard Server)"]
+        Tuner["HDHomeRun Flex 4K<br>(192.168.50.67)"]
+        Workstation["Windows 11 Workstation<br>(MakeMKV + HandBrakeCLI DVD Pipeline)"]
 
         subgraph Server["Ubuntu Surface Server (surfaceplex — 192.168.50.194)"]
-            Plex["Plex Media Server<br/>(Intel Quick Sync /dev/dri)"]
-            Samba["Samba SMB Server<br/>(Read/Write Admin • Read-Only Media • 500GB Loopback Quotas)"]
-            Tailscale["Tailscale Gateway (tailscaled)<br/>(Exit Node • /32 Tuner Route • UDP GRO Offload)"]
-            UFW["UFW Firewall + Healthcheck<br/>(Weekly ntfy.sh Alerts)"]
+            Plex["Plex Media Server<br>(Intel Quick Sync /dev/dri)"]
+            Samba["Samba SMB Server<br>(Admin RW • Media RO • 500GB Quotas)"]
+            Tailscale["Tailscale Gateway (tailscaled)<br>(Exit Node • /32 Tuner • UDP GRO)"]
+            Backrest["Backrest + Rclone (Docker)<br>(3-2-1 Backups via Tailscale Serve)"]
+            UFW["UFW Firewall + Healthcheck<br>(Weekly ntfy.sh Alerts)"]
         end
 
-        DAS[("QNAP TR-004 11TB USB DAS<br/>(/mnt/qnap)")]
+        DAS[("QNAP TR-004 11TB USB DAS<br>(/mnt/qnap)")]
 
-        Workstation -- "Encoded MKVs (G:\TV)" --> Samba
+        Workstation -- "Encoded MKVs (G:#92;TV)" --> Samba
         Server --- DAS
         Router --- Tuner
         Router --- Server
     end
 
     subgraph RemoteTailnet["Zero-Trust Tailscale Mesh (100.x.y.z)"]
-        AdminDevices["Admin Phone & Laptop<br/>(autogroup:admin — Full SSH, SMB, Plex, Tuner)"]
-        FamilyDevices["Family Laptops & Phones<br/>(group:family — Plex, Read-Only Media, 500GB Quota, Exit Node)"]
+        AdminDevices["Admin Phone & Laptop<br>(autogroup:admin — Full SSH, SMB, Plex, Tuner)"]
+        FamilyDevices["Family Laptops & Phones<br>(group:family — Plex, Read-Only Media, 500GB Quota, Exit Node)"]
     end
 
     subgraph RemoteSite["Remote Apartment (192.168.60.0/24)"]
-        RemoteRouter["ASUS RT-AX3000<br/>(VPN Fusion Policy Routing)"]
-        DaughterDevices["Daughter's Devices<br/>(Routed via WireGuard)"]
-        RoommateDevices["Roommates' Devices<br/>(Direct Local ISP — Isolated)"]
+        RemoteRouter["ASUS RT-AX3000<br>(VPN Fusion Policy Routing)"]
+        DaughterDevices["Daughter's Devices<br>(Routed via WireGuard)"]
+        RoommateDevices["Roommates' Devices<br>(Direct Local ISP — Isolated)"]
 
         DaughterDevices --- RemoteRouter
         RoommateDevices -. "Bypasses VPN" .-> RemoteRouter
@@ -57,7 +58,7 @@ flowchart TB
 ## 3. Storage: QNAP TR-004 USB DAS + Split-Permission Samba & 500 GB Loopback Quotas
 * Mounted the 11TB QNAP TR-004 at `/mnt/qnap` and configured multi-tier Samba shares (`smb.conf.example`):
   * **`[QNAP]` (Admin Read/Write):** Mapped to `Z:\` (`\\192.168.50.194\QNAP`) on Windows 11 for DVD ripping and library management. Enforces `force user = plex` and `force group = plex` so all written files inherit `plex:plex` ownership automatically.
-  * **`[QNAP-Media]` (Family Read-Only):** Restricted to `read only = yes` so invited family members can browse, stream, and download media safely without risking accidental deletions.
+  * **`[QNAP-Media]` (Family Read-Only):** Restricted to `read only = yes` so invited family members can browse, stream, and download media safely without risking accidental deletions. Veto files = /Documents/Family/Backups/ hides sensitive personal folders, family quota directories, and backup repositories from read-only media browsers across Windows, macOS, and iOS.
   * **Individual Family Shares (`[Member1]`, `[Member2]` — 500 GB Hard-Capped Loopback Quotas):** Backed by 500 GB sparse `ext4` virtual disk images (`/mnt/qnap/Family/.quotas/*.img`) mounted via `/etc/fstab` (`nofail,x-systemd.requires-mounts-for=/mnt/qnap`). Consumes 0 GB on the host drive until used, isolates family uploads from Plex libraries, and enforces strict per-user capacity limits.
 
 ## 4. Dual-VPN Remote Access & Redundancy: Tailscale + Router WireGuard
@@ -108,7 +109,7 @@ sudo ufw enable
 
 ### Automated Health & Security Audit (`healthcheck.sh`)
 Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) to verify:
-* **Core Services:** `plexmediaserver`, `smbd`, and `tailscaled` are active.
+* **Core Services:** `plexmediaserver`, `smbd`, `tailscaled`, and the `backrest` Docker container are active.
 * **Networking & Offloads:** Dock Ethernet (`enx*`, metric `100`) holds the primary route, stale `bond0` remains absent, and `rx-udp-gro-forwarding` is persisted via `/etc/networkd-dispatcher/routable.d/50-tailscale`.
 * **Storage & Loopback Quotas:** `/mnt/qnap` (`plex:plex`) and individual 500 GB family loopback quota mounts (`/mnt/qnap/Family/*`) are mounted cleanly.
 * **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
@@ -138,3 +139,15 @@ if echo "\$OUTPUT" | grep -qE "\[FAIL\]|\[WARN\]"; then
       "https://ntfy.sh\$TOPIC" > /dev/null
 fi
 ```
+## 7. Automated 3-2-1 Encrypted Backups: Docker + Backrest + Rclone + Tailscale Serve
+
+Two-stage deduplicated, Zstandard-compressed (`--compression max`), and AES-256 encrypted backup pipeline (`docker/backrest/docker-compose.example.yml`) running in Docker on the Surface internal NVMe SSD while storing heavy repositories and caches on `/mnt/qnap/Backups`:
+
+* **Zero-Exposure HTTPS Web UI (`tailscale serve`):**
+  * Container port is bound strictly to `127.0.0.1:9898` (unreachable on the home LAN `192.168.50.0/24` and WireGuard `10.6.0.0/24`).
+  * Exposed exclusively over Let's Encrypt HTTPS (`https://surfaceplex.<tailnet>.ts.net`) via `sudo tailscale serve --bg 9898`, restricted to `autogroup:admin` on port `443` in Tailscale ACLs (Tailscale Funnel disabled).
+* **Stage 1 — Local Fast Snapshots (`surfaceplex-to-qnap` @ `2:00 AM` Daily):**
+  * Backs up `/etc`, `/home/YOUR_USERNAME`, and `/var/lib/plexmediaserver/Library/Application Support/Plex Media Server` (excluding disposable `Cache/**`, `Media/**`, and `Metadata/**`) to `/mnt/qnap/Backups/surfaceplex`.
+* **Stage 2 — Off-Site Encrypted Cloud Sync (`qnap-to-gdrive` @ `3:30 AM` Daily):**
+  * Uses Restic's native **Rclone** backend (`rclone:gdrive:SurfacePlex-Backups`) to push client-side encrypted chunks of `/backups/surfaceplex`, `/mnt/qnap/Documents`, and `/mnt/qnap/Family` (excluding `/backups/cache/**` and `.quotas/**`) to a 5 TB Google Drive plan for an immutable S3-style vault at \$0 extra cost.
+* **Retention Policy:** Keeps **7 daily**, **4 weekly**, and **6 monthly** point-in-time snapshots with automated weekly pruning and monthly integrity checks.
