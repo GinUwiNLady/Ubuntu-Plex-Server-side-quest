@@ -112,7 +112,7 @@ sudo ufw enable
 
 ### Automated Health & Security Audit (`healthcheck.sh`)
 Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) to verify:
-* **Core Services:** `plexmediaserver`, `smbd`, `tailscaled`, and the `backrest` Docker container are active.
+* **Core Services:** `plexmediaserver`, `smbd`, `tailscaled`, `fail2ban`, and the `backrest` Docker container are active.)
 * **Networking & Offloads:** Dock Ethernet (`enx*`, metric `100`) holds the primary route, stale `bond0` remains absent, and `rx-udp-gro-forwarding` is persisted via `/etc/networkd-dispatcher/routable.d/50-tailscale`.
 * **Storage & Loopback Quotas:** `/mnt/qnap` (`plex:plex`) and individual 500 GB family loopback quota mounts (`/mnt/qnap/Family/*`) are mounted cleanly.
 * **Hardware & Tuner:** Intel Quick Sync (`/dev/dri/renderD128`) permissions and HDHomeRun Flex 4K (`192.168.50.67`) reachability.
