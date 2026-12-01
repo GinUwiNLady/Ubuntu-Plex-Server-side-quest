@@ -16,7 +16,7 @@ echo "============================================================"
 
 # 1. Core Services (Plex, Samba, Tailscale & Backrest Docker)
 echo -e "\n--- 1. Core Services ---"
-for svc in plexmediaserver smbd tailscaled; do
+for svc in plexmediaserver smbd tailscaled fail2ban; do
     if systemctl list-unit-files | grep -q "^${svc}.service"; then
         if systemctl is-active --quiet "$svc"; then
             pass "Service '$svc' is active and running."
