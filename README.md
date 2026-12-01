@@ -151,3 +151,15 @@ Two-stage deduplicated, Zstandard-compressed (`--compression max`), and AES-256 
 * **Stage 2 — Off-Site Encrypted Cloud Sync (`qnap-to-gdrive` @ `3:30 AM` Daily):**
   * Uses Restic's native **Rclone** backend (`rclone:gdrive:SurfacePlex-Backups`) to push client-side encrypted chunks of `/backups/surfaceplex`, `/mnt/qnap/Documents`, and `/mnt/qnap/Family` (excluding `/backups/cache/**` and `.quotas/**`) to a 5 TB Google Drive plan for an immutable S3-style vault at \$0 extra cost.
 * **Retention Policy:** Keeps **7 daily**, **4 weekly**, and **6 monthly** point-in-time snapshots with automated weekly pruning and monthly integrity checks.
+* * **Automated Backup Push Alerts (`ntfy.sh` via Shoutrrr Hooks):**
+  * Configured native **Shoutrrr** hooks (`CONDITION_ANY_ERROR` for silent-until-failure alerts, or `CONDITION_SNAPSHOT_END` for completion confirmations) on both backup plans/repositories using:
+    ```text
+    ntfy://ntfy.sh/YOUR_SECRET_NTFY_TOPIC?title=SurfacePlex+Backup&priority=high&tags=floppy_disk
+    ```
+  * Custom Go notification payload template:
+    ```text
+    Plan: {{ .Plan.Id }} | Repo: {{ .Repo.Id }}
+    Event: {{ .EventName .Event }}
+    {{ if .Error }}Error: {{ .Error }}{{ end }}
+    ```
+
