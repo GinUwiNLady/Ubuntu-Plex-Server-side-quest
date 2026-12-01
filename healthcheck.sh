@@ -14,7 +14,7 @@ echo "============================================================"
 echo "  Ubuntu Surface Plex & Storage Server Health Check"
 echo "============================================================"
 
-# 1. Core Services (Plex, Samba, Tailscale)
+# 1. Core Services (Plex, Samba, Tailscale & Backrest Docker)
 echo -e "\n--- 1. Core Services ---"
 for svc in plexmediaserver smbd tailscaled; do
     if systemctl list-unit-files | grep -q "^${svc}.service"; then
@@ -27,6 +27,14 @@ for svc in plexmediaserver smbd tailscaled; do
         fail "Service '$svc' is NOT installed!"
     fi
 done
+
+if command -v docker &>/dev/null; then
+    if docker ps --format '{{.Names}}' | grep -q "^backrest$"; then
+        pass "Docker container 'backrest' is running."
+    else
+        fail "Docker container 'backrest' is NOT running!"
+    fi
+fi
 
 # 2. Networking (Dock Ethernet Priority, Stale bond0 & UDP GRO Offload)
 echo -e "\n--- 2. Networking ---"
@@ -74,7 +82,6 @@ if mountpoint -q /mnt/qnap; then
         warn "/mnt/qnap ownership is $OWNER (expected plex:plex)"
     fi
 
-    # Check individual 500GB Family Loopback Quota Mounts (if configured)
     if [[ -d /mnt/qnap/Family ]]; then
         for user_dir in /mnt/qnap/Family/*; do
             [[ -d "$user_dir" && "$(basename "$user_dir")" != ".quotas" ]] || continue
