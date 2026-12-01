@@ -106,6 +106,9 @@ sudo ufw allow from 10.6.0.0/24 to any port 32400 proto tcp
 sudo ufw allow from 10.6.0.0/24 to any app Samba
 sudo ufw enable
 ```
+### SSH Hardening & Intrusion Prevention (`99-hardening.conf` + Fail2Ban)
+* **Key-Only Authentication (`/etc/ssh/sshd_config.d/99-hardening.conf`):** Disabled password logins (`PasswordAuthentication no`, `KbdInteractiveAuthentication no`) and root SSH logins (`PermitRootLogin no`) via a cloud-init-safe `sshd_config.d` drop-in, requiring `ed25519` public keys (or Tailscale SSH identity) on LAN (`192.168.50.0/24`) and WireGuard (`10.6.0.0/24`).
+* **Brute-Force Protection (`fail2ban`):** Enabled `fail2ban` monitoring `systemd` journal entries for `sshd.service` (`fail2ban-client status sshd`) to automatically ban repeated failed authentication attempts.
 
 ### Automated Health & Security Audit (`healthcheck.sh`)
 Run `sudo ./healthcheck.sh` anytime (including during active SMB DVD transfers) to verify:
