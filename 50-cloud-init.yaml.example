@@ -1,0 +1,16 @@
+network:
+  version: 2
+  ethernets:
+    enx000000000000: # Replace with your dock's enx* interface name from `ip -br a`
+      dhcp4: true
+      dhcp4-overrides:
+        route-metric: 100
+      optional: true
+  wifis:
+    wlp0s20f3:
+      access-points:
+        "YOUR_WIFI_SSID":
+          password: "YOUR_WIFI_PASSWORD"
+      dhcp4: true
+      dhcp4-overrides:
+        route-metric: 600

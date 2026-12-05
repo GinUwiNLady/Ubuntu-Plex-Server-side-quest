@@ -1,0 +1,75 @@
+#!/bin/bash
+BAT_STATUS=$(cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -n 1)
+BAT_CAP=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1)
+STATE_FLAG="/run/power-guard-tripped"
+NTFY_URL="https://ntfy.sh"
+
+if [ "$BAT_STATUS" = "Discharging" ]; then
+    # Send one-time urgent alert when outage first hits
+    if [ ! -f "$STATE_FLAG" ]; then
+        touch "$STATE_FLAG"
+        logger -t power-guard "AC power lost (UPS depleted). Sending ntfy alert..."
+        curl -s \
+          -H "Title: Power Outage - SurfacePlex" \
+          -H "Priority: urgent" \
+          -H "Tags: zap,battery" \
+          -d "UPS depleted! Surface on battery (${BAT_CAP}%). Stopping Plex and unmounting /mnt/qnap." \
+          "$NTFY_URL" > /dev/null
+    fi
+
+    # 1. Immediately stop Plex to prevent database corruption or DVR writes
+    if systemctl is-active --quiet plexmediaserver; then
+        logger -t power-guard "Stopping Plex Media Server..."
+        systemctl stop plexmediaserver
+        sync
+    fi
+
+    # 2. Unmount QNAP DAS cleanly
+    if mountpoint -q /mnt/qnap; then
+        logger -t power-guard "Unmounting QNAP DAS..."
+        umount /mnt/qnap
+    fi
+
+    # 3. Trigger clean OS shutdown once battery drops below 25%
+    if [ -n "$BAT_CAP" ] && [ "$BAT_CAP" -le 25 ]; then
+        logger -t power-guard "Battery at ${BAT_CAP}%. Shutting down system..."
+        curl -s \
+          -H "Title: SurfacePlex Shutting Down" \
+          -H "Priority: urgent" \
+          -H "Tags: octagonal_sign,battery" \
+          -d "Battery critical (${BAT_CAP}%). Powering off SurfacePlex now." \
+          "$NTFY_URL" > /dev/null
+        shutdown -h now
+    fi
+
+elif [ -f "$STATE_FLAG" ]; then
+    # AC power returned before the Surface shut down
+    logger -t power-guard "AC power restored! Waiting 15s for QNAP DAS spin-up..."
+    sleep 15
+
+    # 1. Remount QNAP DAS if not already mounted
+    if ! mountpoint -q /mnt/qnap; then
+        mount /mnt/qnap
+    fi
+
+    # 2. Only restart Plex if /mnt/qnap mounted successfully
+    if mountpoint -q /mnt/qnap; then
+        logger -t power-guard "/mnt/qnap mounted. Restarting Plex Media Server..."
+        systemctl start plexmediaserver
+        rm -f "$STATE_FLAG"
+        curl -s \
+          -H "Title: Power Restored - SurfacePlex" \
+          -H "Priority: default" \
+          -H "Tags: electric_plug,white_check_mark" \
+          -d "AC power restored (${BAT_CAP}%). /mnt/qnap remounted and Plex is back online." \
+          "$NTFY_URL" > /dev/null
+    else
+        logger -t power-guard "WARNING: /mnt/qnap failed to remount. Keeping Plex stopped."
+        curl -s \
+          -H "Title: SurfacePlex Recovery Warning" \
+          -H "Priority: high" \
+          -H "Tags: warning" \
+          -d "Power returned, but /mnt/qnap failed to remount! Plex kept stopped to protect metadata." \
+          "$NTFY_URL" > /dev/null
+    fi
+fi

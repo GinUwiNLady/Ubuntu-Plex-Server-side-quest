@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+TOPIC="YOUR_NTFY_TOPIC"
+OUTPUT=$(/home/YOUR_USER/healthcheck.sh | sed -r "s/\x1B\[[0-9;]*[mK]//g")
+ISSUES=$(echo "$OUTPUT" | grep -E "\[FAIL\]|\[WARN\]" | grep -v "package update(s) available")
+
+if [ -n "$ISSUES" ]; then
+    curl -s \
+      -H "Title: SurfacePlex Health Alert" \
+      -H "Priority: high" \
+      -H "Tags: rotating_light,server" \
+      -d "$ISSUES" \
+      "https://ntfy.sh" > /dev/null
+fi
