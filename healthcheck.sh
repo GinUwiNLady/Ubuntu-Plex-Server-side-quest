@@ -14,9 +14,9 @@ echo "============================================================"
 echo "  Ubuntu Surface Plex & Storage Server Health Check"
 echo "============================================================"
 
-# 1. Core Services (Plex, Samba, Tailscale & Backrest Docker)
+# 1. Core Services (Plex, Samba, Tailscale, Fail2ban & NUT)
 echo -e "\n--- 1. Core Services ---"
-for svc in plexmediaserver smbd tailscaled fail2ban; do
+for svc in plexmediaserver smbd tailscaled fail2ban nut-server nut-monitor; do
     if systemctl list-unit-files | grep -q "^${svc}.service"; then
         if systemctl is-active --quiet "$svc"; then
             pass "Service '$svc' is active and running."
@@ -36,7 +36,7 @@ if command -v docker &>/dev/null; then
     fi
 fi
 
-# 2. Networking (Dock Ethernet Priority, Stale bond0 & UDP GRO Offload)
+# 2. Networking (Dock Ethernet Priority & UDP GRO Offload)
 echo -e "\n--- 2. Networking ---"
 
 PRIMARY_ROUTE=$(ip route | grep "^default" | sort -k5 -n | head -n1)
@@ -108,7 +108,7 @@ fi
 
 # 5. Live TV Tuner (HDHomeRun Flex 4K)
 echo -e "\n--- 5. Live TV Tuner ---"
-HDHR_IP="192.168.50.50"
+HDHR_IP="192.168.1.67"
 if ping -c 1 -W 2 "$HDHR_IP" &>/dev/null; then
     pass "HDHomeRun tuner ($HDHR_IP) is reachable."
 else
@@ -152,12 +152,8 @@ else
     pass "System packages are up to date."
 fi
 
-echo -e "\n============================================================"
-echo "  Audit Complete"
-echo "============================================================"
-
-# 7. Power & Battery Health
-echo -e "\n--- 7. Power & Battery Health ---"
+# 7. Power, Internal Battery & Goldenmate UPS Health
+echo -e "\n--- 7. Power, Battery & UPS Health ---"
 BAT_PATH=$(upower -e | grep -E 'BAT' | head -n 1)
 if [ -n "$BAT_PATH" ]; then
     BAT_STATE=$(upower -i "$BAT_PATH" | awk '/state:/ {print $2}')
@@ -166,11 +162,11 @@ if [ -n "$BAT_PATH" ]; then
     BAT_HEALTH_INT=$(printf "%.0f" "$BAT_HEALTH")
 
     if [ "$BAT_STATE" = "discharging" ]; then
-        fail "Server is on BATTERY power! (${BAT_PCT} remaining)"
+        fail "Server is on INTERNAL BATTERY power! (${BAT_PCT} remaining)"
     elif [ "$BAT_HEALTH_INT" -lt 70 ]; then
-        warn "Battery health degraded: ${BAT_HEALTH}% (${BAT_STATE}, ${BAT_PCT})"
+        warn "Internal battery health degraded: ${BAT_HEALTH}% (${BAT_STATE}, ${BAT_PCT})"
     else
-        pass "AC power online (${BAT_STATE}, ${BAT_PCT}); battery health ${BAT_HEALTH}%."
+        pass "Surface AC power online (${BAT_STATE}, ${BAT_PCT}); battery health ${BAT_HEALTH}%."
     fi
 
     upower -i "$BAT_PATH" | awk '
@@ -182,3 +178,19 @@ else
     warn "No internal battery detected."
 fi
 
+UPS_NAME="goldenmate"
+UPS_STATUS=$(upsc "$UPS_NAME" ups.status 2>/dev/null)
+UPS_CHARGE=$(upsc "$UPS_NAME" battery.charge 2>/dev/null)
+UPS_VOLT=$(upsc "$UPS_NAME" battery.voltage 2>/dev/null)
+
+if [ -z "$UPS_STATUS" ]; then
+    fail "NUT cannot read '$UPS_NAME' UPS (driver stale or Surface Dock USB disconnected)!"
+elif [[ "$UPS_STATUS" != *"OL"* ]]; then
+    warn "Goldenmate UPS is NOT on line power: status '$UPS_STATUS' (Charge: ${UPS_CHARGE}%, Voltage: ${UPS_VOLT}V)."
+else
+    pass "Goldenmate UPS is online ($UPS_STATUS) — Charge: ${UPS_CHARGE}%, Voltage: ${UPS_VOLT}V."
+fi
+
+echo -e "\n============================================================"
+echo "  Audit Complete"
+echo "============================================================"

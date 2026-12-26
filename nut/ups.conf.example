@@ -1,0 +1,8 @@
+[goldenmate]
+    driver = usbhid-ups
+    port = auto
+    vendorid = 06da
+    productid = ffff
+    desc = "Goldenmate 1000VA LiFePO4 UPS"
+    override.battery.voltage.nominal = 12
+    override.ups.realpower.nominal = 800

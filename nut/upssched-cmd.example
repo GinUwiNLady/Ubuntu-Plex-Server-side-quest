@@ -1,0 +1,18 @@
+#!/bin/bash
+NTFY_TOPIC="YOUR_SECRET_NTFY_TOPIC"
+
+case "$1" in
+    onbatt-shutdown)
+        logger -t upssched "UPS on battery for 10 minutes. Initiating clean shutdown."
+        curl -s -d "UPS on battery for 10m. Shutting down server cleanly." "https://ntfy.sh{NTFY_TOPIC}" > /dev/null 2>&1
+        /usr/sbin/upsmon -c fsd
+        ;;
+    immediate-shutdown)
+        logger -t upssched "UPS battery critical! Initiating immediate shutdown."
+        curl -s -d "UPS battery CRITICAL! Shutting down server immediately." "https://ntfy.sh{NTFY_TOPIC}" > /dev/null 2>&1
+        /usr/sbin/upsmon -c fsd
+        ;;
+    *)
+        logger -t upssched "Unrecognized command: $1"
+        ;;
+esac
