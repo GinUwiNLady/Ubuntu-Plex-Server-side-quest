@@ -171,10 +171,15 @@ Two-stage deduplicated, Zstandard-compressed (`--compression max`), and AES-256 
 ## 8. Dual-UPS Power Protection & Per-Device UFW Lockdown
 
 ### Split-UPS Architecture
-* **Network Gear (Router + Fiber ONT):** Backed by a **12V 5A (97.2Wh) DC Mini-UPS** with an 18AWG `5.5×2.1mm` to `5.5×2.5mm` adapter cable, providing ~3+ hours of internet uptime without AC inverter losses.
-* **Server Stack (Surface Dock + QNAP DAS + HDHomeRun):** Backed by a **600VA / 360W LiFePO4 UPS** (10-year battery life) paired with the Surface's internal battery (84% capacity / 33.36Wh).
+* **Network Gear (ASUS RT-BE92U + Calix GigaPoint 803G ONT):** Backed by a **TalentCell SL3400 12V DC Mini-UPS (99.9Wh / 4A max)** using `5.5×2.1mm` to `5.5×2.5mm` barrel adapters, providing ~3.5–5 hours of internet uptime without AC inverter losses.
+* **Server Stack (Surface Dock 2 + QNAP TR-004 DAS + HDHomeRun FLEX 4K):** Backed by a **Goldenmate 1000VA / 800W LiFePO4 UPS** paired with the Surface's internal battery as a secondary failsafe.
 
-### Power Guard & Auto-Recovery (`battery-safe-shutdown.sh.example`)
-Runs every 30 seconds via root `cron`:
+### Automated NUT Shutdown (`nut/*.example`)
+Monitors the Goldenmate 1000VA UPS over USB HID (`06da:ffff`, `Phoenixtec/Liebert HID` subdriver) through the Surface Dock 2:
+* **Timed Outage Shutdown (`upssched.conf.example`):** Starts a **10-minute (600-second)** countdown on `ONBATT` (avoiding static BMS runtime estimates), sends an `ntfy.sh` push alert, and triggers `upsmon -c fsd` to cleanly stop Plex, unmount `/mnt/qnap`, and power off.
+* **Dock USB Persistence:** Uses a `udev` rule (`ATTR{power/autosuspend}="-1"`) and `/etc/tmpfiles.d/nut-common.conf` (`/run/nut`) so USB telemetry survives reboots without hub disconnects.
+
+### Internal Battery Failsafe (`battery-safe-shutdown.sh.example`)
+Runs every 30 seconds via root `cron` as a backup guard if internal battery power is ever engaged:
 * **On Battery (`Discharging`):** Sends an urgent `ntfy.sh` push alert, stops `plexmediaserver`, runs `sync`, unmounts `/mnt/qnap`, and triggers `shutdown -h now` at 25% battery.
 * **Early Power Return:** Waits 15 seconds for QNAP drive spin-up, remounts `/mnt/qnap` before restarting Plex, and sends a recovery push notification.
